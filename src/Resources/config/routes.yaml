@@ -42,6 +42,26 @@ atlas_api_pages_update:
     defaults:
         _token_check: false
 
+# v0.10: the page's articles and content elements, read (GET) and changed (POST or PUT, a list of operations in one transaction).
+atlas_api_pages_content:
+    path: /atlas-api/pages/{id}/content
+    controller: Doublespark\ContaoAtlasBundle\Controller\PagesController::content
+    methods: [GET]
+    requirements:
+        id: '\d+'
+    defaults:
+        _token_check: false
+
+atlas_api_pages_content_write:
+    path: /atlas-api/pages/{id}/content
+    controller: Doublespark\ContaoAtlasBundle\Controller\PagesController::contentWrite
+    # POST as well as PUT, for the same servers that refuse PUT
+    methods: [PUT, POST]
+    requirements:
+        id: '\d+'
+    defaults:
+        _token_check: false
+
 # v0.5, read-only: the image inventory and the variant resolver. GET only; nothing under these two routes writes (the meta route below is the v0.7 write).
 atlas_api_images_list:
     path: /atlas-api/images

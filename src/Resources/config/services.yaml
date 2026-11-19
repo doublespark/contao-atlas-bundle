@@ -31,10 +31,42 @@ services:
             - '%kernel.project_dir%'
         tags: ['console.command']
 
+    # v0.10: Contao's version history for every row the page and content writes change.
+    Doublespark\ContaoAtlasBundle\Service\ContaoVersions:
+        arguments:
+            - '@contao.framework'
+            - '@database_connection'
+
+    # v0.10: the 301 after an address change. url-rewrite's own container listener clears the router cache when it is a service under that class
+    # name (inference from memory of terminal42/contao-url-rewrite 1.x, not checked); otherwise the router cache files are deleted.
+    Doublespark\ContaoAtlasBundle\Service\RedirectStore:
+        arguments:
+            - '@database_connection'
+            - '%kernel.cache_dir%'
+            - '@?Terminal42\UrlRewriteBundle\EventListener\RewriteContainerListener'
+
+    # v0.10: answers the bundle's own redirects (tl_atlas_redirect) above the router (32) on a site without url-rewrite.
+    Doublespark\ContaoAtlasBundle\EventListener\RedirectListener:
+        arguments:
+            - '@database_connection'
+        tags:
+            - { name: kernel.event_listener, event: kernel.request, priority: 40 }
+
     Doublespark\ContaoAtlasBundle\Service\PageMetaWriter:
         arguments:
             - '@database_connection'
             - '@contao.framework'
+            - '@?contao.cache.tag_manager'
+            - '@Doublespark\ContaoAtlasBundle\Service\ContaoVersions'
+            - '@Doublespark\ContaoAtlasBundle\Service\RedirectStore'
+
+    # v0.10: the page's content elements (GET and POST|PUT /atlas-api/pages/{id}/content).
+    Doublespark\ContaoAtlasBundle\Service\PageContentEditor:
+        arguments:
+            - '@database_connection'
+            - '@contao.framework'
+            - '@Doublespark\ContaoAtlasBundle\Service\ContaoVersions'
+            - '@Doublespark\ContaoAtlasBundle\Service\PageMetaWriter'
             - '@?contao.cache.tag_manager'
 
     Doublespark\ContaoAtlasBundle\Controller\PagesController:
@@ -42,6 +74,7 @@ services:
         arguments:
             - '@Doublespark\ContaoAtlasBundle\Service\PageMetaWriter'
             - '%doublespark_contao_atlas.token_hash%'
+            - '@Doublespark\ContaoAtlasBundle\Service\PageContentEditor'
         tags: ['controller.service_arguments']
 
     Doublespark\ContaoAtlasBundle\Service\ContentUrls:
