@@ -727,11 +727,7 @@ class NewsWriter
      */
     private static function typed(\Doctrine\DBAL\Schema\Column $column, bool|string $value, bool $isFlag): int|string|null
     {
-        $type = $column->getType();
-        $numeric = $type instanceof \Doctrine\DBAL\Types\IntegerType
-            || $type instanceof \Doctrine\DBAL\Types\SmallIntType
-            || $type instanceof \Doctrine\DBAL\Types\BigIntType
-            || $type instanceof \Doctrine\DBAL\Types\BooleanType;
+        $numeric = ColumnTypes::isNumeric($column);
 
         if ($isFlag) {
             return $numeric ? (int) $value : ($value ? '1' : '');
