@@ -22,7 +22,7 @@ Installed like every other Doublespark bundle: through the site's own Git reposi
 2. Add `/config/atlas_api.yaml` to the site's `.gitignore` (it holds the token hash and is written on the server, never committed).
 3. Commit `composer.json`, `composer.lock` and `.gitignore`, push to GitHub.
 4. On the server: `git pull`, `composer install` (never `require` or `update`), then `php vendor/bin/contao-console contao:migrate --no-interaction`
-   to create `tl_atlas_news_ref`.
+   to create `tl_atlas_news_ref` and (v0.10) `tl_atlas_redirect`.
 5. Atlas writes `config/atlas_api.yaml` (the token hash) and runs its smoke test.
 
 Like the other in-house Doublespark bundles, sites require `dev-main` and `composer.lock` pins the exact commit, so `composer install`
@@ -61,6 +61,88 @@ on a server always installs exactly what was committed. To ship a change: commit
 - `php bin/console atlas:mint-token [--rotate]` generates a token, stores only its sha256 in `config/atlas_api.yaml` (mode 0600),
   and prints the token once to stdout (everything else goes to stderr). Clear the cache afterwards.
 - A table, `tl_atlas_news_ref`, records the entries the API created. Run `contao:migrate` after installing to create it.
+
+### v0.10.0 (19 November 2026) - page address, page content, versions
+
+**Not run against a live site.** Everything that needs Contao itself was replaced by a stand-in in the test: `PageModel`/`ContentModel` saves, Contao's
+`Versions`, `Controller::loadDataContainer`, url-rewrite's columns and its router cache, and the redirect listener inside a real kernel. The proof on a
+site is the Atlas smoke test against the `atlas:test-page` page. Run `contao:migrate` after installing (it creates `tl_atlas_redirect`).
+
+- **Address.** `POST`/`PUT /atlas-api/pages/{id}` also takes `alias`, written through `PageModel::save()` like the meta fields. Refused with **422**
+  `{error, field: "alias"}` and nothing saved: an empty alias, whitespace, a leading or trailing slash, `//`, `.` or `..` as a part, purely numeric, over
+  255 characters, any character other than letters and digits (any script), `-`, `_`, `.` and `/`; an alias another page under the same site root has
+  (found by walking `pid` up, as the address lookup does; the same alias under another root is fine); a change on a root or folder page; and, an
+  addition to the brief, **a change on the home page** (alias `index`), because the 301 from `/` it would leave takes over the site's front door. An
+  alias that is not a string is a 400. An alias equal to the current one changes nothing and makes no redirect.
+- **Pages below.** Every page under the changed one whose alias starts with `<old alias>/` gets `<new alias>/` instead, in the same action, each checked
+  for the same uniqueness first (one collision refuses the whole action), each versioned, saved through the model and given its own 301.
+- **Answer:** `{id, pageTitle, description, alias, url, previous: {pageTitle, description, alias, url}, versions: [{table, id, version}], descendants:
+  [{id, previous_alias, alias, previous_url, url}], redirects: [{from, to, host, status: 301, mechanism, id}], redirects_collapsed: [{id, from,
+  previous_to, to, mechanism}], redirects_deactivated: [{id, from, to, mechanism}], cache_tags, cache_cleared, router_cache_cleared}`. `url` is
+  `https://<root dns><path>` when the root has a dns, else the path; the path is `/` + the root's URL prefix + the alias + the root's URL suffix (the
+  home page is `/` or `/<prefix>/`). `from`/`to` are paths; `host` is the root's dns or null. `GET /atlas-api/pages?url=` also answers `url`.
+- **Redirects, the site's own mechanism first.** When the site has terminal42/contao-url-rewrite (found by schema: `tl_url_rewrite` with `requestPath`,
+  `responseUri` and `responseCode`; doublespark.co.uk has 1.8.4) each 301 is a rule there: name `Atlas: <old path> -> <new path>`, type `basic`,
+  priority 0, active, `requestHosts` the root's dns (empty list when none), `requestPath` the old path, `requestRequirements` an empty list,
+  `responseCode` 301, `responseUri` the new path, `tstamp`; every column only when it exists and in its real type. **Inference, not checked:** those
+  column names and meanings are from memory of the url-rewrite 1.x source, which is not on the build machine. url-rewrite turns its rules into
+  Symfony routes, so afterwards the router cache is cleared: through url-rewrite's own `RewriteContainerListener::onRecordsModified()` when that is a
+  service (inference: class and method name from memory), else by deleting `url_matching_routes.php`, `url_generating_routes.php` and their `.meta`
+  files from the cache folder (`router_cache_cleared` true; null on a site using the bundle's own table). With opcache set never to revalidate, a
+  deleted compiled file could still be served until opcache is reset (inference, not checked on a server).
+- **Without url-rewrite** the bundle keeps the rule in its own `tl_atlas_redirect` (id, tstamp, host, source_path, target_path, status_code, page_id,
+  created; indexed on source_path and target_path) and `RedirectListener` answers it: `kernel.request` priority 40 (above the router's 32), main request,
+  GET and HEAD only, never `/atlas-api/` or `/contao`, one check that the table exists per request and one indexed lookup; a rule for the host beats
+  one for any host; the query string is kept. A rule is switched off by `status_code` 0 (kept, never deleted). A page created later at an old address
+  is shadowed by its rule until the rule is switched off.
+- **Chains and loops, in either mechanism.** Before a rule old -> new is added, every active rule whose source is the new path is switched off
+  (url-rewrite `inactive` '1', own table `status_code` 0) and reported in `redirects_deactivated`, and every other active rule whose target is the old
+  path is pointed at the new path and reported in `redirects_collapsed`, so an older address answers straight to the current one and renaming back
+  never leaves a loop. For url-rewrite, a target written without the leading slash or as `https://<host>/...` counts too, and rules for another host
+  are left alone.
+- **Content.** `GET /atlas-api/pages/{id}/content` answers `{page_id, url, articles: [{id, title, alias, inColumn, sorting, published, elements: [{id,
+  article_id, type, headline: {unit, value}, text, css_id, css_class, invisible, sorting, position, writable}]}]}`: articles and elements by sorting,
+  `position` 0-based within the article, `writable` true for text and headline elements. Elements with ptable `tl_article` (or an empty ptable on very
+  old rows) count; elements nested in a Contao 5 element group do not, and are "not on this page" for a write.
+- `POST`/`PUT /atlas-api/pages/{id}/content` with `{operations: [1 to 20]}`: `update {element_id, headline?, text?}` (text and headline elements only,
+  else 422; text on a headline element is 400), `add {article_id, position, type: "text"|"headline", headline?, text?, css_id?, css_class?}` (a position
+  past the end appends), `move {element_id, position, article_id?}` (any type), `remove {element_id}` (text and headline only, else 422). An element or
+  article not on this page is 404. Every operation's shape is checked first (400 `{error, index}`, nothing saved), then each is checked against the page,
+  then they are applied in order in one transaction; one that fails while being applied (for example an update of an element an earlier operation
+  removed) rolls the whole list back. `headline` is a string (an h2) or `{unit: h1 to h6, value}`, stored as Contao's serialised pair; `css_id` and
+  `css_class` are the serialised `cssID` pair; `invisible` is written in the column's type (char(1) on 4.13, boolean on 5.x). Rows are written through
+  `ContentModel` (`findByPk`/set/`save`, `new ContentModel`, `delete()`); the article's elements are then renumbered 128, 256, ... (the neighbours by a
+  plain sorting update, without versions). The HTML is stored as sent (no back-end input filter runs on a model save). Answer: `{page_id, results: [{op,
+  element_id, previous, now}], versions, cache_tags, cache_cleared, content}`, `previous`/`now` in the read's element shape, `content` the read after the write.
+- **Versions** on every write, the v0.4 meta write included: `Controller::loadDataContainer($table)` through the framework adapter, `new
+  \Contao\Versions($table, $id)` (user name "Atlas API" where `setUsername` exists), `initialize()` before the change (stores the current state if the
+  row has none; before a delete it keeps the removed element's history), save, then `create()`. The version number reported is MAX(version) from
+  `tl_version` for that table and id, which reads the same on 4.13 and 5.x (`create()` returns nothing on 4.13, as remembered). If the version step
+  throws, the whole action is rolled back and the answer is 500 `{step: "versions", version_step, table, id, message}`. **Inference, not checked:** that
+  `Versions` behaves this way outside the back end, and that Contao's model and `Versions` write through the same database connection as the bundle,
+  so the transaction covers them.
+- **Cache.** After the commit, through `contao.cache.tag_manager` as before: `contao.db.tl_page.<id>` for the page and each renamed page; for content,
+  `contao.db.tl_content.<id>` per element touched, `contao.db.tl_article.<id>` per article touched (both ends of a move) and `contao.db.tl_page.<id>`.
+- **`atlas:test-page create`** makes, under the site's first root (type root, lowest sorting then id), one page: title "Atlas write test", alias
+  `atlas-write-test`, regular, unpublished, hidden from navigation, `noSearch` on, robots `noindex,nofollow`, sitemap `map_never` where the column
+  exists (4.13; on 5.x the column may not exist and robots keeps it out, inference), with one published article (`atlas-write-test-article`, column
+  main) holding one text element (h2 "Atlas write test", "Atlas write test. Safe to remove."). It prints only the page id. If that page (that title and
+  alias under the first root) exists it prints its id and creates nothing; if another page under that root has the alias it fails and says so.
+  **`atlas:test-page remove`** removes that page (refused if it has child pages) with its articles and elements, its rows in `tl_atlas_redirect`, and
+  url-rewrite rules named `Atlas: ...` whose paths contain `atlas-write-test` (then clears the router cache), and prints `removed <id>` or `none`. A
+  test page left under another alias (a smoke test stopped half way) is not found: rename it back first. Console only, never a route.
+- `GET /atlas-api/images` answers `bundle_version` `0.10.0` and adds `pages_alias_write`, `pages_redirects`, `pages_content_read`, `pages_content_write`
+  and `pages_versions` to `capabilities`.
+- **Tests.** `php tests/pages_write_sqlite.php` (156 checks, all passed here) drives the real controller, writers, redirect store, listener, version
+  wrapper and command against SQLite in the 5.x shape (boolean flags) and the 4.13 shape (char(1) flags, `sitemap`), with both redirect mechanisms:
+  the address change and its answer, 16 malformed aliases and duplicates refused with nothing changed, root/folder/home refused, descendants and their
+  301s, a chain collapsed, a loop rule switched off, the url-rewrite row and router cache, the own table and the listener's 301, the version step
+  failing (rolled back), content read order and every operation, 400/404/422 refusals with nothing changed, a rollback across operations, versions
+  before each write, and `atlas:test-page`. With a composer vendor (`BUNDLE_TEST_VENDOR`) it uses the real DBAL and HttpFoundation; on this build
+  machine there is none, so it fell back to its own in-file stand-ins (a PDO-backed Connection and minimal Request/Response, RequestEvent, Console
+  and Filesystem classes), which is how it ran here. `tests/pages_sqlite.php` (v0.8, 25 checks) also passed against those stand-ins, loaded from a
+  temporary vendor folder outside the repo. `tests/api_sqlite.php` and `tests/images_sqlite.php` need library checkouts under `tests/lib/` and were
+  `php -l` only (`NewsWriter` now takes its numeric-column test from the shared `ColumnTypes`; behaviour unchanged).
 
 ### v0.3 (30 October 2026)
 
@@ -263,7 +345,10 @@ Nothing in v0.5 writes: the two routes are GET only, run SELECT statements and r
 
 ## Not covered
 
-Writing image meta, renaming files and redirects are not part of this version (Image Optimisation Phase 3). Categories are read by the `contao-site-info` command (Atlas side), not by an endpoint here.
+Renaming files is not part of this version. Redirects are covered since v0.10, for page address changes only (a 301 from each old page address to the
+new one); the API does not create, edit or delete redirects for anything else, and it never deletes a redirect (the loop guard switches one off).
+Content elements other than text and headline can be read and moved but not changed, added or removed. Categories are read by the `contao-site-info`
+command (Atlas side), not by an endpoint here.
 
 ## Not verified
 
