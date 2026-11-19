@@ -94,6 +94,10 @@ class RedirectStore
         try {
             $files = array_map(fn (string $f): string => rtrim($this->cacheDir, '/').'/'.$f, self::ROUTER_CACHE_FILES);
             (new Filesystem())->remove($files);
+            // A server whose opcache does not revalidate timestamps would go on serving the old compiled routes, so reset it as url-rewrite itself does.
+            if (\function_exists('opcache_reset')) {
+                opcache_reset();
+            }
 
             return true;
         } catch (\Throwable) {

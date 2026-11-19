@@ -37,13 +37,14 @@ services:
             - '@contao.framework'
             - '@database_connection'
 
-    # v0.10: the 301 after an address change. url-rewrite's own container listener clears the router cache when it is a service under that class
-    # name (inference from memory of terminal42/contao-url-rewrite 1.x, not checked); otherwise the router cache files are deleted.
+    # v0.10: the 301 after an address change. url-rewrite's own container listener clears the router cache, rebuilds it and resets opcache. Its
+    # service id is terminal42_url_rewrite.listener.rewrite_container (public), read in the source of terminal42/contao-url-rewrite 1.8.4
+    # (config/listener.yml) on 19 November 2026; it is not registered under its class name. Without it the router cache files are deleted.
     Doublespark\ContaoAtlasBundle\Service\RedirectStore:
         arguments:
             - '@database_connection'
             - '%kernel.cache_dir%'
-            - '@?Terminal42\UrlRewriteBundle\EventListener\RewriteContainerListener'
+            - '@?terminal42_url_rewrite.listener.rewrite_container'
 
     # v0.10: answers the bundle's own redirects (tl_atlas_redirect) above the router (32) on a site without url-rewrite.
     Doublespark\ContaoAtlasBundle\EventListener\RedirectListener:
