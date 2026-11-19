@@ -52,6 +52,14 @@ services:
         tags:
             - { name: kernel.event_listener, event: kernel.request, priority: 40 }
 
+    # v0.10: the unpublished page the Atlas smoke test writes to. Console only, never a route.
+    Doublespark\ContaoAtlasBundle\Command\TestPageCommand:
+        arguments:
+            - '@database_connection'
+            - '@Doublespark\ContaoAtlasBundle\Service\PageMetaWriter'
+            - '@Doublespark\ContaoAtlasBundle\Service\RedirectStore'
+        tags: ['console.command']
+
     Doublespark\ContaoAtlasBundle\Service\PageMetaWriter:
         arguments:
             - '@database_connection'

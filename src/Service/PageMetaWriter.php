@@ -144,6 +144,14 @@ class PageMetaWriter
         return null;
     }
 
+    /** v0.10. The id of the site root a page sits under (walking up pid), or null. Shared with the atlas:test-page command. */
+    public function rootIdOf(int $pageId): ?int
+    {
+        $roots = $this->roots();
+
+        return isset($roots[$pageId]) ? $pageId : $this->rootOf($pageId, $roots);
+    }
+
     /** @return array<int, array<string, mixed>> every root page, by id */
     private function roots(): array
     {
