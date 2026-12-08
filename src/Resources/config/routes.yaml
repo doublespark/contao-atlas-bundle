@@ -62,6 +62,26 @@ atlas_api_pages_content_write:
     defaults:
         _token_check: false
 
+# v0.11: the page's FAQs, read (GET, the shape's settings as query parameters) and changed (POST or PUT: create, publish or unpublish, reorder; never a delete).
+atlas_api_pages_faqs:
+    path: /atlas-api/pages/{id}/faqs
+    controller: Doublespark\ContaoAtlasBundle\Controller\PagesController::faqs
+    methods: [GET]
+    requirements:
+        id: '\d+'
+    defaults:
+        _token_check: false
+
+atlas_api_pages_faqs_write:
+    path: /atlas-api/pages/{id}/faqs
+    controller: Doublespark\ContaoAtlasBundle\Controller\PagesController::faqsWrite
+    # POST as well as PUT, for the same servers that refuse PUT
+    methods: [PUT, POST]
+    requirements:
+        id: '\d+'
+    defaults:
+        _token_check: false
+
 # v0.5, read-only: the image inventory and the variant resolver. GET only; nothing under these two routes writes (the meta route below is the v0.7 write).
 atlas_api_images_list:
     path: /atlas-api/images

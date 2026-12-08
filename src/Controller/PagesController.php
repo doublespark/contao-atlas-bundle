@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Doublespark\ContaoAtlasBundle\Controller;
 
 use Doublespark\ContaoAtlasBundle\Service\PageContentEditor;
+use Doublespark\ContaoAtlasBundle\Service\PageFaqEditor;
 use Doublespark\ContaoAtlasBundle\Service\PageMetaWriter;
 use Doublespark\ContaoAtlasBundle\Service\VersionStepFailed;
 use Doublespark\ContaoAtlasBundle\Service\WriteRefused;
@@ -19,6 +20,8 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * v0.10. The page answer carries `url`. The update also takes `alias` (PageMetaWriter: descendants, redirects, versions). GET and POST|PUT
  * /atlas-api/pages/{id}/content read and change the page's content elements (PageContentEditor).
+ *
+ * v0.11. GET and POST|PUT /atlas-api/pages/{id}/faqs read and change the page's FAQs in the shape Atlas names (PageFaqEditor).
  */
 class PagesController
 {
@@ -26,7 +29,7 @@ class PagesController
 
     private const MAX_LENGTH = 255;
 
-    public function __construct(private readonly PageMetaWriter $writer, private readonly string $tokenHash, private readonly ?PageContentEditor $content = null)
+    public function __construct(private readonly PageMetaWriter $writer, private readonly string $tokenHash, private readonly ?PageContentEditor $content = null, private readonly ?PageFaqEditor $faqs = null)
     {
     }
 
@@ -123,6 +126,46 @@ class PagesController
             }
 
             return new JsonResponse($this->content->apply($id, $data), 200);
+        } catch (\Throwable $e) {
+            return $this->failure($e);
+        }
+    }
+
+    /** v0.11. GET /atlas-api/pages/{id}/faqs?shape=...: the page's FAQs and what would stop a write. The shape's settings are query parameters. */
+    public function faqs(Request $request, int $id): Response
+    {
+        if (null !== $denied = $this->authenticate($request)) {
+            return $denied;
+        }
+
+        try {
+            if (null === $this->faqs || null === $this->writer->find($id)) {
+                return $this->error('Not found.', 404);
+            }
+
+            return new JsonResponse($this->faqs->read($id, $request->query->all()), 200);
+        } catch (\Throwable $e) {
+            return $this->failure($e);
+        }
+    }
+
+    /** v0.11. POST|PUT /atlas-api/pages/{id}/faqs: {config, operations:[create, publish, reorder]}, all checked first, then applied in one transaction. */
+    public function faqsWrite(Request $request, int $id): Response
+    {
+        if (null !== $denied = $this->authenticate($request)) {
+            return $denied;
+        }
+
+        try {
+            if (null === $this->faqs || null === $this->writer->find($id)) {
+                return $this->error('Not found.', 404);
+            }
+            $data = json_decode($request->getContent(), true);
+            if (!\is_array($data) || array_is_list($data)) {
+                return $this->error('Body must be a JSON object.', 400);
+            }
+
+            return new JsonResponse($this->faqs->apply($id, $data), 200);
         } catch (\Throwable $e) {
             return $this->failure($e);
         }
