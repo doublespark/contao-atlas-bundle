@@ -393,7 +393,7 @@ class PageContentEditor
     }
 
     /** Sets the article's elements to 128, 256, ... in their order, with $placed (when given) at $position. Only rows whose sorting differs are written. */
-    private function renumber(int $article, ?int $placed, int $position): void
+    public function renumber(int $article, ?int $placed, int $position): void
     {
         $ids = [];
         $sorting = [];
@@ -431,13 +431,13 @@ class PageContentEditor
     }
 
     /** @return list<array<string, mixed>> */
-    private function articles(int $pageId): array
+    public function articles(int $pageId): array
     {
         return $this->db->fetchAllAssociative('SELECT * FROM tl_article WHERE pid = ? ORDER BY sorting, id', [$pageId]);
     }
 
     /** @return list<array<string, mixed>> the article's own elements (not those nested in an element group), in Contao's order */
-    private function elementRows(int $articleId): array
+    public function elementRows(int $articleId): array
     {
         return $this->db->fetchAllAssociative("SELECT * FROM tl_content WHERE pid = ? AND (ptable = 'tl_article' OR ptable = '' OR ptable IS NULL) ORDER BY sorting, id", [$articleId]);
     }
@@ -493,7 +493,7 @@ class PageContentEditor
         return ['unit' => \in_array($unit, self::UNITS, true) ? $unit : 'h2', 'value' => (string) ($data['value'] ?? '')];
     }
 
-    private static function unserialized(mixed $stored): ?array
+    public static function unserialized(mixed $stored): ?array
     {
         if (!\is_string($stored) || !str_starts_with($stored, 'a:')) {
             return null;

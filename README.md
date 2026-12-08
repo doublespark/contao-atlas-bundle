@@ -62,6 +62,50 @@ on a server always installs exactly what was committed. To ship a change: commit
   and prints the token once to stdout (everything else goes to stderr). Clear the cache afterwards.
 - A table, `tl_atlas_news_ref`, records the entries the API created. Run `contao:migrate` after installing to create it.
 
+### v0.11.0 (8 December 2026) - read and replace a page's FAQs
+
+**Not run against a live site.** Everything that needs Contao itself is the stand-in in `tests/standins.php` (models, `Versions`, the framework); the proof on a site is
+Atlas's first real Publish on a dev site. Nothing here is deployed by this commit: a site gets it when its `composer.lock` is moved to this commit (see "Installing on a
+site"). No `contao:migrate` is needed (no new table).
+
+- `GET /atlas-api/pages/{id}/faqs` reads the page's FAQs, `POST` or `PUT` (same route) changes them. Bearer token as every other call. The SHAPE the site keeps its
+  FAQs in is **supplied by Atlas on every call** (query parameters on the GET, `config` in the POST body), because a custom element type is the site's own and this
+  bundle cannot know it. Two shapes:
+  - `shape: "elements"`: one content element per FAQ, of one type, in the page's article. `element_type`, `question_field` and `answer_field` (tl_content columns,
+    for example `headline` and `text`, or a site's own `faq_question` and `faq_answer`), `css_class` (a class token the FAQ elements carry; **required for `text`**,
+    so ordinary text blocks are never taken for FAQs) and `article_id` (only to choose when FAQ elements sit in more than one article, else the write is a 422
+    naming the articles). A new FAQ is a **copy of the last existing FAQ element** in that article with its question and answer replaced, so every other column
+    the site's element has (an icon, a setting) keeps the value the site's own FAQs carry, and it is placed straight after that element. A page with no existing FAQ
+    element is a 422 (`no_existing_faq`): the bundle does not guess a custom element's columns. The question is stored as Contao's `{unit, value}` headline when
+    the question field is `headline` (the heading level of the element it was copied from), else as text; `&`, `<` and `>` are stored as entities and read back decoded.
+    The column names must exist in `tl_content` and not be ones Contao owns (400 / problem otherwise).
+  - `shape: "faq_module"`: Contao's own FAQ module, records in `tl_faq`. The module is found from the page's own articles (a `module` element whose module is type
+    `faqpage` or `faqlist`; `module_id` chooses when there are several) and the category from the module's `faq_categories` (`category_id` chooses when it reads
+    several, and must be one of them). **The bundle never creates a category, a module or any wiring**: a page with none answers `no_faq_module` and Atlas reports it.
+    A category another module reads, or this module placed on another page, is never written to (`category_shared`, naming them): the records would change those pages
+    too. A module that is not in the page's own articles (it may come from the layout) is refused. New records get the next sorting after the last in the category, a unique alias
+    from the question, and the author of the last record.
+- **Read answer:** `{page_id, url, shape, config, container, module, categories, faqs: [{id, article_id | category_id, position, sorting, published, live, question,
+  answer, css_id, css_class | alias}], problems: [{code, message}]}`. `id` is the number a template prints as `id="faq-<id>"`. `published` is the flag (an element's
+  `invisible` inverted, a record's `published`); `live` is published AND inside its start and stop times, which is what a visitor can see. `problems` is why a write would
+  be refused; a read never fails for them.
+- **Write:** `{config, operations: [1 to 100]}` with `create {question, answer, published}`, `publish {faq_id, published}` and `reorder {order: [faq ids]}`. There is **no
+  delete**: a FAQ is retired by `publish` with `published: false`. Every operation's shape is checked first (400 `{error, index}`), then each against the page (404 not one of
+  this page's FAQs, 422 a refusal above), then they are applied in order in one transaction; one that fails rolls the whole list back. `reorder` gives the listed records
+  the sorting values they already hold, in the order asked: a permutation, put back by listing the earlier order (all in one article or category, else 422). Atlas's Publish
+  creates the new set unpublished in one call, then switches (new on, old off) in a second call; Revert is one call (old on, new off), so a page is never empty and never shows both.
+  Answer: `{page_id, results: [{op, faq_id, previous, now}], versions, cache_tags, cache_cleared, faqs}`.
+- **Audit trail** as the other page writes: a Contao version (user "Atlas API") before and after each row written, in the same transaction (a failing version step is the
+  500 `{step: "versions"}` and rolls everything back), and the cache tags `contao.db.tl_content.<id>`, `contao.db.tl_article.<id>`, `contao.db.tl_faq.<id>`,
+  `contao.db.tl_faq_category.<id>` and `contao.db.tl_page.<id>`. The Atlas side keeps the revert record and the change log.
+- **FAQPage schema.** The bundle does not read or write any. Whether a site's FAQPage JSON-LD comes from the same records is the site's own template (not in this bundle).
+- `GET /atlas-api/images` answers `bundle_version` `0.11.0` and adds `pages_faq_read` and `pages_faq_write` to `capabilities`.
+- **Tests.** `php tests/pages_faq_sqlite.php` (214 checks, all passed here) drives the real controller and editor against SQLite in the 5.x and 4.13 shapes for four FAQ
+  shapes: text elements marked by a class, Contao's FAQ module, and two custom element types (one with an extra column of its own, one with its own question and answer
+  columns; those two types and their columns are invented for the test). `tests/pages_write_sqlite.php` (156 checks) still passes; its stand-ins moved unchanged into
+  `tests/standins.php`, which both now require. Inference, not checked: the entity storage of question text, `tl_module.faq_categories` as a serialised id list, the
+  `module` column of a module element, and that `tl_faq` has the columns used on every Contao version.
+
 ### v0.10.0 (19 November 2026) - page address, page content, versions
 
 **Not run against a live site.** Everything that needs Contao itself was replaced by a stand-in in the test: `PageModel`/`ContentModel` saves, Contao's
@@ -347,7 +391,7 @@ Nothing in v0.5 writes: the two routes are GET only, run SELECT statements and r
 
 Renaming files is not part of this version. Redirects are covered since v0.10, for page address changes only (a 301 from each old page address to the
 new one); the API does not create, edit or delete redirects for anything else, and it never deletes a redirect (the loop guard switches one off).
-Content elements other than text and headline can be read and moved but not changed, added or removed. Categories are read by the `contao-site-info`
+Content elements other than text and headline can be read and moved but not changed, added or removed by the content endpoint; FAQ elements and FAQ records are changed only through the v0.11 FAQ endpoint, to the shape Atlas names. Categories are read by the `contao-site-info`
 command (Atlas side), not by an endpoint here.
 
 ## Not verified
