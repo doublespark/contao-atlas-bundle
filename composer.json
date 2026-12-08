@@ -1,6 +1,6 @@
 {
     "name": "doublespark/contao-atlas-bundle",
-    "description": "Lets Doublespark Atlas create and update news entries over a small bearer-token API.",
+    "description": "Lets Doublespark Atlas create and update news entries, page meta, page content and FAQs over a small bearer-token API.",
     "type": "contao-bundle",
     "license": "proprietary",
     "require": {

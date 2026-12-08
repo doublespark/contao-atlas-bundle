@@ -78,12 +78,23 @@ services:
             - '@Doublespark\ContaoAtlasBundle\Service\PageMetaWriter'
             - '@?contao.cache.tag_manager'
 
+    # v0.11: the page's FAQs, in the shape Atlas names per call (content elements of one type, or Contao's own FAQ records). Reuses the content editor's reads and renumbering.
+    Doublespark\ContaoAtlasBundle\Service\PageFaqEditor:
+        arguments:
+            - '@database_connection'
+            - '@contao.framework'
+            - '@Doublespark\ContaoAtlasBundle\Service\ContaoVersions'
+            - '@Doublespark\ContaoAtlasBundle\Service\PageMetaWriter'
+            - '@Doublespark\ContaoAtlasBundle\Service\PageContentEditor'
+            - '@?contao.cache.tag_manager'
+
     Doublespark\ContaoAtlasBundle\Controller\PagesController:
         public: true
         arguments:
             - '@Doublespark\ContaoAtlasBundle\Service\PageMetaWriter'
             - '%doublespark_contao_atlas.token_hash%'
             - '@Doublespark\ContaoAtlasBundle\Service\PageContentEditor'
+            - '@Doublespark\ContaoAtlasBundle\Service\PageFaqEditor'
         tags: ['controller.service_arguments']
 
     Doublespark\ContaoAtlasBundle\Service\ContentUrls:
